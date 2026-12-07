@@ -92,7 +92,7 @@ export async function pools(mode: Mode) {
   const [filtered, popular] = await Promise.allSettled(mode === "live"
     ? [live<Pool[]>(megafilter, poolList), live<Pool[]>(trending, poolList)]
     : [fixture<Pool[]>("megafilter-solana-p1.json", poolList), fixture<Pool[]>("trending-pools-solana.json", poolList)]);
-  if (mode === "demo" && filtered.status === "rejected" && popular.status === "rejected") throw new Error("Pool data unavailable");
+  if (filtered.status === "rejected" && popular.status === "rejected") throw new Error("Pool data unavailable");
   const merged = new Map<string, ObservedPool>();
   for (const [source, result] of [["megafilter", filtered], ["trending", popular]] as const) {
     if (result.status === "rejected") continue;
@@ -111,8 +111,12 @@ export async function pools(mode: Mode) {
 
 export async function token(mode: Mode, address: string) {
   const path = `/onchain/networks/solana/tokens/${address}`;
+  const matchesToken = shape({
+    id: value => value === `solana_${address}`,
+    attributes: shape({ address: optional(value => value === address) }),
+  });
   const [info, topPools] = await Promise.allSettled([
-    mode === "live" ? live<Token>(`${path}/info`, tokenInfo)
+    mode === "live" ? live<Token>(`${path}/info`, value => tokenInfo(value) && matchesToken(value))
       : address === sampleToken ? fixture<Token>("token-info-sample.json", tokenInfo) : null,
     mode === "live" ? live<Pool[]>(`${path}/pools`, poolList).then(result => ({ data: result.data, warning: null }))
       : pools(mode).then(list => ({
@@ -120,7 +124,7 @@ export async function token(mode: Mode, address: string) {
         warning: Object.values(list.errors).some(Boolean) ? "Some demo top pools could not be loaded." : null,
       })),
   ]);
-  if (mode === "demo" && info.status === "rejected" && topPools.status === "rejected") throw new Error("Token data unavailable");
+  if (info.status === "rejected" && topPools.status === "rejected") throw new Error("Token data unavailable");
   const observedInfo = info.status === "fulfilled" ? info.value : null;
   return {
     mode, info: observedInfo?.data ?? null,
@@ -134,8 +138,12 @@ export async function token(mode: Mode, address: string) {
 }
 
 export async function wallet(mode: Mode, address: string) {
+  const matchesWallet = shape({
+    id: value => value === address,
+    attributes: shape({ wallet_address: value => value === address }),
+  });
   const pnl = mode === "demo"
     ? await fixture<Wallet>("wallet-pnl-sample.json", walletPnl)
-    : await live<Wallet>(`/onchain/wallets/${address}/pnl?networks=solana`, walletPnl);
+    : await live<Wallet>(`/onchain/wallets/${address}/pnl?networks=solana`, value => walletPnl(value) && matchesWallet(value));
   return { mode, pnl: pnl.data };
 }

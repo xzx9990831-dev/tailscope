@@ -88,12 +88,16 @@ export function WalletPanel() {
       return;
     }
     const version = ++accountVersion.current;
+    subscription.current?.remove();
+    subscription.current = null;
     setBusy(true);
     setMessage("");
     try {
-      subscribe(solana);
       const connected = (await solana.connect()).publicKey.toString();
-      if (version === accountVersion.current) loadAccount(connected);
+      if (version === accountVersion.current) {
+        subscribe(solana);
+        if (version === accountVersion.current) loadAccount(connected);
+      }
     } catch {
       if (version === accountVersion.current) setMessage("Wallet connection was unsuccessful.");
     } finally {
