@@ -4,7 +4,7 @@ TailScope is a Solana long-tail pool screener with a risk-first decision log, bu
 
 ## Live demo
 
-**https://eggcloud.fun:8443/** — runs in demo mode on a dated CoinGecko API snapshot (2026-12-07), so it works with no API key. Set  (see Setup) to run the same build against live data.
+**https://eggcloud.fun:8443/** — runs in demo mode on a dated CoinGecko API snapshot (2026-12-07), so it works with no API key. Set `COINGECKO_API_KEY` (see Setup) to run the same build against live data.
 
 ## Setup
 
