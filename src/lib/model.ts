@@ -84,6 +84,12 @@ export type RiskLevel = "Unavailable" | "Low" | "Medium" | "High";
 export type RuleStatus = "NO DATA" | "TRIGGERED" | "OK";
 type RiskRule = { name: string; value: Scalar; threshold: string; status: RuleStatus };
 
+export function riskLevel(scored: number, triggered: number): RiskLevel {
+  if (scored === 0) return "Unavailable";
+  if (triggered >= 3) return "High";
+  return triggered > 0 ? "Medium" : "Low";
+}
+
 export function riskLabel(level: RiskLevel, scored: number, total: number) {
   return scored < total ? `${level} · ${scored}/${total} rules scored` : level;
 }
@@ -112,8 +118,7 @@ export function risk(pool: Pool, token: Token | null, now: number) {
   ];
   const triggered = rules.filter(row => row.status === "TRIGGERED").map(row => row.name);
   const scored = rules.filter(row => row.status !== "NO DATA").length;
-  const level: RiskLevel = !scored ? "Unavailable" : triggered.length >= 3 ? "High" : triggered.length ? "Medium" : "Low";
-  return { rules, triggered, scored, level };
+  return { rules, triggered, scored, level: riskLevel(scored, triggered.length) };
 }
 
 export function formatAge(value: number | null) {

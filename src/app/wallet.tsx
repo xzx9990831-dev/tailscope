@@ -33,6 +33,7 @@ export function WalletPanel() {
   const currentAddress = useRef("");
   const request = useRef<AbortController | null>(null);
   const accountVersion = useRef(0);
+  const subscription = useRef<{ provider: Phantom; remove: () => void } | null>(null);
 
   const loadAccount = useCallback((next: string) => {
     if (next === currentAddress.current) return;
@@ -50,14 +51,20 @@ export function WalletPanel() {
       .catch(() => { if (!controller.signal.aborted) setMessage("Wallet PnL could not be loaded."); });
   }, []);
 
-  useEffect(() => {
-    const solana = provider();
-    if (!solana) return;
-    function invalidateConnection() {
-      accountVersion.current++;
-    }
+  useEffect(() => () => {
+    subscription.current?.remove();
+    subscription.current = null;
+    accountVersion.current++;
+    request.current?.abort();
+    currentAddress.current = "";
+  }, []);
+
+  function subscribe(solana: Phantom) {
+    if (subscription.current?.provider === solana) return;
+    subscription.current?.remove();
+
     function accountChanged(key: PublicKey | null) {
-      invalidateConnection();
+      accountVersion.current++;
       loadAccount(key?.toString() ?? "");
     }
     function disconnected() {
@@ -65,14 +72,14 @@ export function WalletPanel() {
     }
     solana.on("accountChanged", accountChanged);
     solana.on("disconnect", disconnected);
-    return () => {
-      solana.removeListener("accountChanged", accountChanged);
-      solana.removeListener("disconnect", disconnected);
-      invalidateConnection();
-      request.current?.abort();
-      currentAddress.current = "";
+    subscription.current = {
+      provider: solana,
+      remove() {
+        solana.removeListener("accountChanged", accountChanged);
+        solana.removeListener("disconnect", disconnected);
+      },
     };
-  }, [loadAccount]);
+  }
 
   async function connect() {
     const solana = provider();
@@ -80,10 +87,11 @@ export function WalletPanel() {
       setMessage("Phantom wallet not detected — install Phantom to connect.");
       return;
     }
-    const version = accountVersion.current;
+    const version = ++accountVersion.current;
     setBusy(true);
     setMessage("");
     try {
+      subscribe(solana);
       const connected = (await solana.connect()).publicKey.toString();
       if (version === accountVersion.current) loadAccount(connected);
     } catch {
@@ -97,7 +105,7 @@ export function WalletPanel() {
     const version = accountVersion.current;
     setBusy(true);
     try {
-      await provider()?.disconnect();
+      await subscription.current?.provider.disconnect();
       if (version === accountVersion.current) loadAccount("");
     } catch {
       if (version === accountVersion.current) setMessage("Phantom could not confirm disconnect.");

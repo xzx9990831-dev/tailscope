@@ -1,4 +1,4 @@
-import type { Mode, RiskLevel, RuleStatus, Scalar } from "./model";
+import { riskLevel, type Mode, type RiskLevel, type RuleStatus, type Scalar } from "./model";
 import { arrayOf, isRecord, isScalar, isString, shape } from "./validation";
 
 export const decisions = ["Watch", "Pass", "Investigate"] as const;
@@ -59,7 +59,7 @@ export function isEntry(value: unknown): value is Entry | LegacyEntry {
   const scored = entry.ruleStatuses.filter(rule => rule.status !== "NO DATA").length;
   const triggers = entry.ruleStatuses.filter(rule => rule.status === "TRIGGERED").map(rule => rule.name);
   return entry.ruleStatuses.length > 0 && entry.scored === scored
-    && (scored === 0) === (entry.riskLevel === "Unavailable")
+    && entry.riskLevel === riskLevel(scored, triggers.length)
     && triggers.length === entry.triggeredRules.length
     && triggers.every((name, index) => name === entry.triggeredRules[index]);
 }

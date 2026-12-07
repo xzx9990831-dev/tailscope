@@ -123,7 +123,7 @@ export function Dashboard({ mode }: { mode: Mode }) {
               {label} <span aria-hidden="true">{sort.key === key ? sort.direction === 1 ? "↑" : "↓" : "↕"}</span>
             </button>
           </th>)}</tr></thead>
-          <tbody>{rows.length === 0 && <tr><td colSpan={columns.length}>No pools match these filters.</td></tr>}
+          <tbody>{rows.length === 0 && <tr><td colSpan={columns.length}>{sourceErrors.length === 2 ? "Pool data unavailable." : sourceErrors.length ? "No matching pools from the available source." : "No pools match these filters."}</td></tr>}
             {rows.map(row => {
               const { pool, price, change24h, liquidity, volume24h, txns, age, fdv } = row;
               const change = numeric(change24h);

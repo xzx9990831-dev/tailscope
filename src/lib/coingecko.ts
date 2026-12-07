@@ -8,6 +8,7 @@ const megafilter = "/onchain/megafilter?networks=solana&page=1";
 const trending = "/onchain/networks/solana/trending_pools";
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
+const nonemptyText = (value: unknown) => isString(value) && value.trim().length > 0;
 const text = optional(isString);
 const scalar = optional(isScalar);
 const h24 = optional(shape({ h24: scalar }));
@@ -23,8 +24,9 @@ const poolList = arrayOf(shape({
 }));
 
 const tokenInfo = shape({
-  id: text,
-  attributes: optional(shape({
+  id: nonemptyText,
+  type: value => value === "token",
+  attributes: shape({
     address: text, name: text, symbol: text, gt_score: scalar,
     gt_score_details: optional(value => isRecord(value) && Object.values(value).every(isScalar)),
     holders: optional(shape({
@@ -32,14 +34,16 @@ const tokenInfo = shape({
     })),
     mint_authority: text, freeze_authority: text, developer_holding_percentage: scalar,
     is_honeypot: optional(value => isString(value) || typeof value === "boolean"),
-  })),
+  }),
 });
 
 const walletPnl = shape({
-  attributes: optional(shape({
-    wallet_address: text, total_realized_pnl_usd: scalar, total_unrealized_pnl_usd: scalar,
+  id: nonemptyText,
+  type: value => value === "wallet_pnl",
+  attributes: shape({
+    wallet_address: nonemptyText, total_realized_pnl_usd: scalar, total_unrealized_pnl_usd: scalar,
     total_tokens: scalar, token_stats: optional(arrayOf(isRecord)),
-  })),
+  }),
 });
 
 export function mode(): Mode {
@@ -55,11 +59,10 @@ export function validAddress(address: string) {
   return bytes === 32;
 }
 
-type Observation<T> = { data: T | null; observedAt: string };
+type Observation<T> = { data: T; observedAt: string };
 
-function decode<T>(payload: unknown, check: (value: unknown) => boolean): T | null {
+function decode<T>(payload: unknown, check: (value: unknown) => boolean): T {
   if (!isRecord(payload) || !Object.hasOwn(payload, "data")) throw new Error("Malformed CoinGecko response");
-  if (payload.data === null) return null;
   if (!check(payload.data)) throw new Error("Malformed CoinGecko data");
   return payload.data as T;
 }
@@ -72,7 +75,6 @@ async function live<T>(path: string, check: (value: unknown) => boolean): Promis
     redirect: "error",
   });
   const observedAt = new Date().toISOString();
-  if (response.status === 404) return { data: null, observedAt };
   if (!response.ok) throw new Error("CoinGecko data unavailable");
   return { data: decode<T>(await response.json(), check), observedAt };
 }
@@ -90,11 +92,11 @@ export async function pools(mode: Mode) {
   const [filtered, popular] = await Promise.allSettled(mode === "live"
     ? [live<Pool[]>(megafilter, poolList), live<Pool[]>(trending, poolList)]
     : [fixture<Pool[]>("megafilter-solana-p1.json", poolList), fixture<Pool[]>("trending-pools-solana.json", poolList)]);
-  if (filtered.status === "rejected" && popular.status === "rejected") throw new Error("Pool data unavailable");
+  if (mode === "demo" && filtered.status === "rejected" && popular.status === "rejected") throw new Error("Pool data unavailable");
   const merged = new Map<string, ObservedPool>();
   for (const [source, result] of [["megafilter", filtered], ["trending", popular]] as const) {
     if (result.status === "rejected") continue;
-    for (const pool of result.value.data ?? []) {
+    for (const pool of result.value.data) {
       if (!merged.has(pool.id)) merged.set(pool.id, { ...pool, source, observedAt: result.value.observedAt });
     }
   }
@@ -112,18 +114,18 @@ export async function token(mode: Mode, address: string) {
   const [info, topPools] = await Promise.allSettled([
     mode === "live" ? live<Token>(`${path}/info`, tokenInfo)
       : address === sampleToken ? fixture<Token>("token-info-sample.json", tokenInfo) : null,
-    mode === "live" ? live<Pool[]>(`${path}/top_pools`, poolList).then(result => ({ data: result.data, warning: null }))
+    mode === "live" ? live<Pool[]>(`${path}/pools`, poolList).then(result => ({ data: result.data, warning: null }))
       : pools(mode).then(list => ({
         data: list.pools.filter(pool => pool.relationships?.base_token?.data?.id === `solana_${address}`),
         warning: Object.values(list.errors).some(Boolean) ? "Some demo top pools could not be loaded." : null,
       })),
   ]);
-  if (info.status === "rejected" && topPools.status === "rejected") throw new Error("Token data unavailable");
+  if (mode === "demo" && info.status === "rejected" && topPools.status === "rejected") throw new Error("Token data unavailable");
   const observedInfo = info.status === "fulfilled" ? info.value : null;
   return {
     mode, info: observedInfo?.data ?? null,
     infoObservedAt: observedInfo?.data ? observedInfo.observedAt : null,
-    topPools: topPools.status === "fulfilled" ? topPools.value.data ?? [] : [],
+    topPools: topPools.status === "fulfilled" ? topPools.value.data : [],
     errors: {
       info: sourceError(info, "Token data could not be loaded."),
       topPools: topPools.status === "fulfilled" ? topPools.value.warning : "Top pools lookup failed.",
