@@ -2,6 +2,10 @@
 
 TailScope is a Solana long-tail pool screener with a risk-first decision log, built for the Superteam Earn Long Tail hackathon track. Screen pools by liquidity, volume, and age, inspect the base token and the underlying risk rules, and record a Watch, Pass, or Investigate decision with a timestamped snapshot. The decision log stays in the browser and can be exported as JSON.
 
+## Live demo
+
+**https://eggcloud.fun:8443/** — runs in demo mode on a dated CoinGecko API snapshot (2026-12-07), so it works with no API key. Set  (see Setup) to run the same build against live data.
+
 ## Setup
 
 1. Run `npm install`.
