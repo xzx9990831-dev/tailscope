@@ -1,29 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatAge, risk, stats, tokenAddress, type Mode, type Pool, type Scalar, type Token } from "@/lib/model";
+import { decisionId, decisions, type Entry } from "@/lib/decisions";
+import { formatAge, risk, riskLabel, snapshotTime, stats, tokenAddress, type Mode, type ObservedPool, type Pool, type Token } from "@/lib/model";
 import { Attribution, getData, Money, NumberValue } from "./display";
 
-const decisions = ["Watch", "Pass", "Investigate"] as const;
-
-export type Entry = {
-  id: string;
-  timestamp: string;
-  poolName: string | null;
-  poolAddress: string | null;
-  tokenAddress: string | null;
-  decision: typeof decisions[number];
-  note: string;
-  snapshot: Record<"price" | "liquidity" | "volume24h" | "change24h" | "fdv", Scalar>;
-  riskLevel: string;
-  triggeredRules: string[];
+type TokenResponse = {
+  info: Token | null;
+  infoObservedAt: string | null;
+  topPools: Pool[];
+  errors: { info: string | null; topPools: string | null };
 };
 
 export function RiskPanel({ pool, now, mode, onClose, onSave }: {
-  pool: Pool; now: number; mode: Mode; onClose: () => void; onSave: (entry: Entry) => boolean;
+  pool: ObservedPool; now: number; mode: Mode; onClose: () => void; onSave: (entry: Entry) => boolean;
 }) {
   const address = tokenAddress(pool);
-  const [response, setResponse] = useState<{ info: Token | null; topPools: Pool[] }>();
+  const [response, setResponse] = useState<TokenResponse>();
   const [failed, setFailed] = useState(false);
   const [decision, setDecision] = useState<Entry["decision"]>("Watch");
   const [note, setNote] = useState("");
@@ -32,7 +25,7 @@ export function RiskPanel({ pool, now, mode, onClose, onSave }: {
   useEffect(() => {
     if (!address) return;
     const controller = new AbortController();
-    getData<{ info: Token | null; topPools: Pool[] }>(`/api/token/${encodeURIComponent(address)}`, controller.signal)
+    getData<TokenResponse>(`/api/token/${encodeURIComponent(address)}`, controller.signal)
       .then(setResponse)
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
@@ -61,7 +54,7 @@ export function RiskPanel({ pool, now, mode, onClose, onSave }: {
       <div><dt>FDV</dt><dd><Money value={fdv} /></dd></div>
     </dl>
     <h3>Risk rules</h3>
-    <p className="risk-summary"><strong data-status={result.level}>{result.level}</strong> — {result.triggered.length} of {result.scored} scored rules triggered{result.triggered.length ? `: ${result.triggered.join(", ")}` : ""}{loading && " · Loading token data…"}</p>
+    <p className="risk-summary"><strong data-status={result.level}>{riskLabel(result.level, result.scored, result.rules.length)}</strong> — {result.triggered.length} of {result.scored} scored rules triggered{result.triggered.length ? `: ${result.triggered.join(", ")}` : ""}{loading && " · Loading token data…"}</p>
     <div className="scroll"><table>
       <thead><tr><th>Rule</th><th>Actual</th><th>Threshold</th><th>Status</th></tr></thead>
       <tbody>{result.rules.map(row => <tr key={row.name}><th scope="row">{row.name}</th><td>{row.value ?? "—"}</td><td>{row.threshold}</td><td><span className="badge" data-status={row.status}>{row.status}</span></td></tr>)}</tbody>
@@ -81,19 +74,24 @@ export function RiskPanel({ pool, now, mode, onClose, onSave }: {
       {info.gt_score_details && Object.keys(info.gt_score_details).length ? <dl className="metrics">
         {Object.entries(info.gt_score_details).map(([key, value]) => <div key={key}><dt>{key}</dt><dd><NumberValue value={value} /></dd></div>)}
       </dl> : <p>No data</p>}
-    </> : <p>{loading ? "Loading token info…" : failed ? "Token data could not be loaded." : mode === "demo" ? "Full token info is unavailable in the demo snapshot." : "No token info available."}</p>}
+    </> : <p>{loading ? "Loading token info…" : (response?.errors.info || (failed ? "Token data could not be loaded." : null)) ?? (mode === "demo" ? "Full token info is unavailable in the demo snapshot." : "No token info available.")}</p>}
     <h3>Top pools</h3>
+    {response?.errors.topPools && <p role="status">{response.errors.topPools}</p>}
     {response?.topPools.length ? <div className="scroll"><table>
       <thead><tr><th>Pool</th><th>Liquidity</th><th>24h Volume</th></tr></thead>
       <tbody>{response.topPools.map(item => <tr key={item.id}><th scope="row">{item.attributes?.name || "—"}</th><td><Money value={item.attributes?.reserve_in_usd} /></td><td><Money value={item.attributes?.volume_usd?.h24} /></td></tr>)}</tbody>
-    </table></div> : <p>{loading ? "Loading top pools…" : "No top pools available."}</p>}
+    </table></div> : !response?.errors.topPools && <p>{loading ? "Loading top pools…" : failed ? "Top pools lookup failed." : "No top pools available."}</p>}
     <h3>Record a decision</h3>
     <form className="decision" onSubmit={event => {
       event.preventDefault();
+      const savedAt = Date.now();
+      const savedRisk = risk(pool, token, mode === "live" ? savedAt : snapshotTime);
       const saved = onSave({
-        id: crypto.randomUUID(), timestamp: new Date().toISOString(), poolName: pool.attributes?.name ?? null,
+        id: decisionId(savedAt), timestamp: new Date(savedAt).toISOString(), poolName: pool.attributes?.name ?? null,
         poolAddress: pool.attributes?.address ?? null, tokenAddress: address, decision, note: note.trim(),
-        snapshot: { price, liquidity, volume24h, change24h, fdv }, riskLevel: result.level, triggeredRules: result.triggered,
+        snapshot: { price, liquidity, volume24h, change24h, fdv }, riskLevel: savedRisk.level, triggeredRules: savedRisk.triggered,
+        scored: savedRisk.scored, ruleStatuses: savedRisk.rules.map(({ name, status }) => ({ name, status })),
+        mode, observedAt: pool.observedAt, tokenObservedAt: response?.infoObservedAt ?? null,
       });
       setFeedback(saved ? "Decision saved." : "Local storage is unavailable. Decision could not be saved.");
       if (saved) setNote("");

@@ -19,6 +19,8 @@ export type Pool = {
   relationships?: { base_token?: Relationship; dex?: Relationship };
 };
 
+export type ObservedPool = Pool & { observedAt: string };
+
 export type Token = {
   id?: string;
   attributes?: {
@@ -78,6 +80,14 @@ export function stats(pool: Pool, now: number) {
   };
 }
 
+export type RiskLevel = "Unavailable" | "Low" | "Medium" | "High";
+export type RuleStatus = "NO DATA" | "TRIGGERED" | "OK";
+type RiskRule = { name: string; value: Scalar; threshold: string; status: RuleStatus };
+
+export function riskLabel(level: RiskLevel, scored: number, total: number) {
+  return scored < total ? `${level} · ${scored}/${total} rules scored` : level;
+}
+
 export function risk(pool: Pool, token: Token | null, now: number) {
   const a = token?.attributes;
   const { liquidity, age, buys, sells } = stats(pool, now);
@@ -86,7 +96,7 @@ export function risk(pool: Pool, token: Token | null, now: number) {
   const score = numeric(a?.gt_score);
   const reserve = numeric(liquidity);
   const ratio = buys === null || sells === null ? null : Math.max(buys, sells) / Math.max(1, Math.min(buys, sells));
-  const rule = (name: string, value: string | number | null, threshold: string, triggered: boolean) => ({
+  const rule = (name: string, value: string | number | null, threshold: string, triggered: boolean): RiskRule => ({
     name, value, threshold,
     status: value === null ? "NO DATA" : triggered ? "TRIGGERED" : "OK",
   });
@@ -102,7 +112,8 @@ export function risk(pool: Pool, token: Token | null, now: number) {
   ];
   const triggered = rules.filter(row => row.status === "TRIGGERED").map(row => row.name);
   const scored = rules.filter(row => row.status !== "NO DATA").length;
-  return { rules, triggered, scored, level: triggered.length >= 3 ? "High" : triggered.length ? "Medium" : "Low" };
+  const level: RiskLevel = !scored ? "Unavailable" : triggered.length >= 3 ? "High" : triggered.length ? "Medium" : "Low";
+  return { rules, triggered, scored, level };
 }
 
 export function formatAge(value: number | null) {

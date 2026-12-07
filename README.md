@@ -12,7 +12,7 @@ TailScope is a Solana long-tail pool screener with a risk-first decision log, bu
 2. For live mode, optionally set `COINGECKO_API_KEY` in `.env.local` using `.env.example` as a template. The key is used by the server.
 3. Run `npm run dev` and open the local address printed by Next.js.
 
-Without a key, TailScope runs in demo mode on bundled real CoinGecko API snapshots captured on December 7, 2026. Duplicate pools retain the megafilter record. Demo pool ages use the UTC timestamp in the captured top-pools error envelope as a fixed reference for the capture window. The error envelope is archived and the demo top pools are derived from the bundled lists by base-token ID. Full token information is available for the single captured token. Wallet PnL in demo mode is labeled as a sample and shows the sample wallet address.
+Without a key, TailScope runs in demo mode on bundled real CoinGecko API snapshots captured on December 7, 2026. Duplicate pools retain the megafilter record. Demo pool ages use the UTC timestamp in the captured top-pools error envelope as a fixed reference for the capture window. The error envelope is archived and the demo top pools are derived from the bundled lists by base-token ID. The captured Quantum Inu (QI) token record includes metadata such as its name, symbol, and address. The five token-side risk rules have no inputs in the snapshot. The pictured QI pool scores 3 of 8 rules using pool liquidity, age, and buy/sell counts. Wallet PnL in demo mode is labeled as a sample and shows the sample wallet address.
 
 ## How CoinGecko API is used
 
@@ -43,19 +43,21 @@ Pool and token data come from CoinGecko's Solana onchain network coverage. TailS
 | Brand-new pool | Younger than 24 hours |
 | Buy/sell imbalance | In 24 hours, max(buys, sells) / max(1, min(buys, sells)) is at least 2.5 |
 
-Missing inputs produce **NO DATA** and are excluded from the scored rules. Zero triggered rules means **Low**, one or two means **Medium**, and three or more means **High**.
+Missing inputs produce **NO DATA** and are excluded from the scored rules. With zero scored rules the level is **Unavailable**. With at least one scored rule, zero triggered rules means **Low**, one or two means **Medium**, and three or more means **High**. Partial coverage is shown with the number of rules scored.
 
 ## Screenshots
+
+All displayed values are from the demo snapshot.
 
 **Pool screener** — merged CoinGecko megafilter + trending pools for Solana, with filters and sorting:
 
 ![Pool screener](docs/screenshots/01-screener.png)
 
-**Token risk panel** — every rule shows the live value, its threshold, and its status:
+**Token risk panel** — every rule shows the snapshot value, its threshold, and its status:
 
 ![Risk panel](docs/screenshots/02-risk-panel.png)
 
-**Decision log and wallet PnL** — Watch / Pass / Investigate decisions with a numeric snapshot, plus connected-wallet PnL:
+**Decision log and wallet PnL** — Watch / Pass / Investigate decisions with a numeric snapshot, plus sample wallet PnL:
 
 ![Decision log and wallet](docs/screenshots/03-log-and-wallet.png)
 

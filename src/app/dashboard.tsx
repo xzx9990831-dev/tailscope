@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { day, formatAge, numeric, snapshotNote, snapshotTime, stats, type Mode, type Pool } from "@/lib/model";
+import { isEntry } from "@/lib/decisions";
+import { day, formatAge, numeric, riskLabel, snapshotNote, snapshotTime, stats, type Mode, type ObservedPool } from "@/lib/model";
 import { Attribution, getData, Money, NumberValue } from "./display";
-import { RiskPanel, type Entry } from "./risk-panel";
+import { RiskPanel } from "./risk-panel";
 import { WalletPanel } from "./wallet";
 
 const columns = [
@@ -15,26 +16,29 @@ const filters = [
 ] as const;
 const storageKey = "tailscope.decisions.v1";
 
-function readLog(): Entry[] {
+function readLog() {
   const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-  return Array.isArray(value) ? value.filter(entry => typeof entry?.id === "string" && typeof entry.timestamp === "string") : [];
+  return Array.isArray(value) ? value.filter(isEntry) : [];
 }
 
 export function Dashboard({ mode }: { mode: Mode }) {
-  const [pools, setPools] = useState<Pool[]>();
+  const [pools, setPools] = useState<ObservedPool[]>();
+  const [sourceErrors, setSourceErrors] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [logError, setLogError] = useState("");
-  const [selected, setSelected] = useState<Pool>();
+  const [selected, setSelected] = useState<ObservedPool>();
   const [now, setNow] = useState(snapshotTime);
-  const [log, setLog] = useState<Entry[]>([]);
+  const [log, setLog] = useState<ReturnType<typeof readLog>>([]);
   const [minimum, setMinimum] = useState({ liquidity: "", volume24h: "", age: "" });
   const [sort, setSort] = useState<{ key: typeof columns[number][0]; direction: 1 | -1 }>({ key: "liquidity", direction: -1 });
 
   useEffect(() => {
     const controller = new AbortController();
-    getData<{ pools: Pool[] }>("/api/pools", controller.signal).then(result => {
+    const timer = mode === "live" ? window.setInterval(() => setNow(Date.now()), 1000) : undefined;
+    getData<{ pools: ObservedPool[]; errors: Record<string, string | null> }>("/api/pools", controller.signal).then(result => {
       setNow(mode === "demo" ? snapshotTime : Date.now());
       setPools(result.pools);
+      setSourceErrors(Object.values(result.errors).filter(error => error !== null));
     }).catch(() => { if (!controller.signal.aborted) setError("Pool data could not be loaded."); });
     function updateLog() {
       try {
@@ -47,6 +51,7 @@ export function Dashboard({ mode }: { mode: Mode }) {
     window.addEventListener("storage", updateLog);
     return () => {
       controller.abort();
+      clearInterval(timer);
       window.removeEventListener("storage", updateLog);
     };
   }, [mode]);
@@ -55,7 +60,7 @@ export function Dashboard({ mode }: { mode: Mode }) {
     if (selected) document.getElementById("risk")?.scrollIntoView({ block: "start" });
   }, [selected]);
 
-  function updateLog(update: (entries: Entry[]) => Entry[]) {
+  function updateLog(update: (entries: ReturnType<typeof readLog>) => ReturnType<typeof readLog>) {
     try {
       const updated = update(readLog());
       localStorage.setItem(storageKey, JSON.stringify(updated));
@@ -111,6 +116,7 @@ export function Dashboard({ mode }: { mode: Mode }) {
             setMinimum(previous => ({ ...previous, [key]: value }));
           }} />
         </label>)}</div>
+        {sourceErrors.map(message => <p role="status" key={message}>{message}</p>)}
         {error ? <p role="alert">{error}</p> : !pools ? <p role="status">Loading pools…</p> : <div className="scroll"><table className="screener">
           <thead><tr>{columns.map(([key, label]) => <th key={key} scope="col" aria-sort={sort.key === key ? sort.direction === 1 ? "ascending" : "descending" : undefined}>
             <button onClick={() => setSort({ key, direction: sort.key === key && sort.direction === 1 ? -1 : 1 })}>
@@ -146,10 +152,11 @@ export function Dashboard({ mode }: { mode: Mode }) {
         <div className="section-head"><div><h2 id="log-title">Decision log</h2><Attribution /></div><button onClick={exportLog}>Export JSON</button></div>
         {logError && <p role="alert">{logError}</p>}
         {sortedLog.length ? <ul className="log">{sortedLog.map(entry => <li key={entry.id}>
-          <div><strong>{entry.poolName || "—"}</strong> <span className="badge">{entry.decision}</span> <span className="badge" data-status={entry.riskLevel}>{entry.riskLevel}</span>
+          <div><strong>{entry.poolName || "—"}</strong> <span className="badge">{entry.decision}</span> <span className="badge" data-status={entry.riskLevel}>{entry.scored === undefined ? `${entry.riskLevel} · coverage unknown` : riskLabel(entry.riskLevel, entry.scored, entry.ruleStatuses.length)}</span>
             <time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString()}</time>
+            <p>{entry.mode ?? "Source unknown"} · {entry.observedAt ? `Pool observed ${new Date(entry.observedAt).toLocaleString()}` : "Observation time unknown"}</p>
             {entry.note && <p>{entry.note}</p>}
-            {entry.triggeredRules?.length > 0 && <p>{entry.triggeredRules.join(", ")}</p>}
+            {entry.triggeredRules.length > 0 && <p>{entry.triggeredRules.join(", ")}</p>}
           </div>
           <button aria-label={`Delete decision for ${entry.poolName ?? "pool"}`} onClick={() => updateLog(previous => previous.filter(item => item.id !== entry.id))}>Delete</button>
         </li>)}</ul> : <p>No decisions recorded.</p>}
