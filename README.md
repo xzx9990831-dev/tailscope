@@ -43,6 +43,20 @@ Missing inputs produce **NO DATA** and are excluded from the scored rules. Zero 
 
 ## Screenshots
 
-Screenshots to be added for the screener, risk panel, decision log, and wallet PnL.
+**Pool screener** — merged CoinGecko megafilter + trending pools for Solana, with filters and sorting:
+
+![Pool screener](docs/screenshots/01-screener.png)
+
+**Token risk panel** — every rule shows the live value, its threshold, and its status:
+
+![Risk panel](docs/screenshots/02-risk-panel.png)
+
+**Decision log and wallet PnL** — Watch / Pass / Investigate decisions with a numeric snapshot, plus connected-wallet PnL:
+
+![Decision log and wallet](docs/screenshots/03-log-and-wallet.png)
+
+**Risk panel, second token (QI)**:
+
+![Risk panel for QI](docs/screenshots/04-risk-panel-qi-token.png)
 
 Data by CoinGecko.
