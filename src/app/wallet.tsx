@@ -59,28 +59,6 @@ export function WalletPanel() {
     currentAddress.current = "";
   }, []);
 
-  function subscribe(solana: Phantom) {
-    if (subscription.current?.provider === solana) return;
-    subscription.current?.remove();
-
-    function accountChanged(key: PublicKey | null) {
-      accountVersion.current++;
-      loadAccount(key?.toString() ?? "");
-    }
-    function disconnected() {
-      accountChanged(null);
-    }
-    solana.on("accountChanged", accountChanged);
-    solana.on("disconnect", disconnected);
-    subscription.current = {
-      provider: solana,
-      remove() {
-        solana.removeListener("accountChanged", accountChanged);
-        solana.removeListener("disconnect", disconnected);
-      },
-    };
-  }
-
   async function connect() {
     const solana = provider();
     if (!solana) {
@@ -89,19 +67,52 @@ export function WalletPanel() {
     }
     const version = ++accountVersion.current;
     subscription.current?.remove();
-    subscription.current = null;
     setBusy(true);
     setMessage("");
+
+    let connecting = true;
+    let pendingAddress: string | undefined;
+    let disconnectedDuringConnect = false;
+
+    function updateAccount(address: string) {
+      if (connecting) {
+        pendingAddress = address;
+        return;
+      }
+      accountVersion.current++;
+      loadAccount(address);
+    }
+    function accountChanged(key: PublicKey | null) {
+      updateAccount(key?.toString() ?? "");
+    }
+    function disconnected() {
+      if (connecting) disconnectedDuringConnect = true;
+      updateAccount("");
+    }
+    subscription.current = {
+      provider: solana,
+      remove() {
+        solana.removeListener("accountChanged", accountChanged);
+        solana.removeListener("disconnect", disconnected);
+      },
+    };
     try {
-      const connected = (await solana.connect()).publicKey.toString();
+      solana.on("accountChanged", accountChanged);
+      solana.on("disconnect", disconnected);
+      const { publicKey } = await solana.connect();
       if (version === accountVersion.current) {
-        subscribe(solana);
-        if (version === accountVersion.current) loadAccount(connected);
+        const address = disconnectedDuringConnect ? "" : pendingAddress ?? publicKey.toString();
+        connecting = false;
+        loadAccount(address);
       }
     } catch {
-      if (version === accountVersion.current) setMessage("Wallet connection was unsuccessful.");
+      if (version === accountVersion.current) {
+        subscription.current?.remove();
+        subscription.current = null;
+        setMessage("Wallet connection was unsuccessful.");
+      }
     } finally {
-      setBusy(false);
+      if (version === accountVersion.current) setBusy(false);
     }
   }
 
